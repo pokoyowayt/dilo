@@ -1,0 +1,352 @@
+(function () {
+  'use strict';
+  const N = window.Numbers, P = window.Phrases, V = window.Voice, guide = window.Pronounce.guide;
+  const $ = (id) => document.getElementById(id);
+  const main = $('main'), dock = $('dock'), nav = $('nav');
+
+  /* ---------- small helpers ---------- */
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('dilo.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('dilo.' + k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } }
+  };
+  function h(tag, props, ...kids) {
+    const e = document.createElement(tag);
+    Object.entries(props || {}).forEach(([k, v]) => {
+      if (v === null || v === undefined || v === false) return;
+      if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (k === 'class') e.className = v;
+      else e.setAttribute(k, v === true ? '' : v);
+    });
+    kids.flat().forEach((c) => { if (c || c === 0) e.append(c.nodeType ? c : String(c)); });
+    return e;
+  }
+  const put = (el, ...kids) => kids.flat().forEach((c) => { if (c) el.append(c); });
+  const ICONS = {
+    home: 'M3 11 12 3l9 8M6 9v11h12V9',
+    search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 21 21',
+    star: 'm12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z',
+    numbers: 'M9 4 7 20M17 4l-2 16M4 9h17M3 15h17',
+    back: 'M15 4 7 12l8 8',
+    sound: 'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12',
+    del: 'M9 5h12v14H9l-6-7zM12 9l6 6M18 9l-6 6',
+    restaurant: 'M6 3v7a2.5 2.5 0 0 0 5 0V3M8.5 3v18M17 21V3c-2.5 1-3.5 4-3.5 7 0 2 1 3 3.5 3',
+    taxi: 'M4 17v-5l2.5-5h11L20 12v5zM9.5 7V4h5v3M4 12h16M7 17v2.5M17 17v2.5',
+    hotel: 'M3 6v13M3 16h18v3M21 16v-3a3 3 0 0 0-3-3h-7v6M7 9.5a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6',
+    shopping: 'M5 8h14l1 13H4zM8.5 11V7a3.5 3.5 0 0 1 7 0v4',
+    transit: 'M5 4h14v13H5zM5 11h14M8 17v3M16 17v3M8 14h.010M16 14h.010',
+    health: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z',
+    smalltalk: 'M3 5h13v9H9l-4 3v-3H3zM19 9h2v9h-2v3l-4-3h-4',
+    emergency: 'M12 3 2 20h20zM12 10v4.5M12 17.3v.010',
+    help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.8v.010',
+    out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', phone: 'M5 3h4l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2'
+  };
+  function icon(name) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', ICONS[name]); s.append(p);
+    return s;
+  }
+  let toastTimer;
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.className = 'on';
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, 6000);
+  }
+
+  /* ---------- phrases ---------- */
+  const ALL = [], BY_ID = {};
+  P.SCENARIOS.forEach((s) => ['phrases', 'allergies', 'replies'].forEach((part) => (s[part] || []).forEach((p) => {
+    const item = Object.assign({ scene: s.name, reply: part === 'replies' }, p);
+    ALL.push(item); BY_ID[p.id] = item;
+  })));
+  const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, '');
+  ALL.forEach((p) => { p.hay = ' ' + fold([p.en, p.es, p.kw || '', p.scene].join(' ')).replace(/[^a-z0-9]+/g, ' '); });
+  const SKIP = ['the', 'a', 'an', 'is', 'to', 'of', 'i', 'me', 'my', 'do', 'you', 'please', 'can', 'could'];
+  function search(q) {
+    let words = fold(q).split(/[^a-z0-9]+/).filter(Boolean);
+    const useful = words.filter((w) => !SKIP.includes(w));
+    if (useful.length) words = useful;
+    if (!words.length) return [];
+    const rank = (p) => (p.reply ? 1 : 0) - (words.every((w) => fold(p.en).includes(w)) ? 2 : 0);
+    return ALL.filter((p) => words.every((w) => p.hay.includes(' ' + w))).sort((a, b) => rank(a) - rank(b));
+  }
+
+  let favs = store.get('favs', []);
+  const isFav = (id) => favs.includes(id);
+  function toggleFav(id) { favs = isFav(id) ? favs.filter((x) => x !== id) : favs.concat(id); store.set('favs', favs); }
+
+  const blankEn = (p) => p.en.replace('{}', '__');
+  const blankEs = (p) => p.es.replace('{}', '___');
+  // Spanish joins a + el and de + el
+  const join = (t) => t.replace(/(^|[\s¿])a el /g, '$1al ').replace(/(^|[\s¿])de el /g, '$1del ');
+
+  /* ---------- Google Translate ---------- */
+  function translateLink(text, label) {
+    const q = 'sl=en&tl=es&op=translate' + (text ? '&text=' + encodeURIComponent(text) : '');
+    const web = 'https://translate.google.com/?' + q;
+    const href = /Android/i.test(navigator.userAgent)
+      ? 'intent://translate.google.com/?' + q + '#Intent;scheme=https;package=com.google.android.apps.translate;S.browser_fallback_url=' + encodeURIComponent(web) + ';end'
+      : web;
+    return h('a', { class: 'btn translate', href, target: href === web ? '_blank' : null, rel: 'noopener noreferrer' }, icon('out'), label || 'Open Google Translate');
+  }
+
+  /* ---------- shared pieces ---------- */
+  const say = (text, slow) => V.speak(text, slow, toast);
+  function playButtons(getText) {
+    const mk = (label, slow) => h('button', { class: 'btn play' + (V.status().ok ? '' : ' off'), type: 'button', onclick: () => {
+      const t = getText(); if (t) say(t, slow); else toast('Fill in the blank first.');
+    } }, icon('sound'), label);
+    return [mk('Normal', false), mk('Slow', true)];
+  }
+  function voiceWarning() { const s = V.status(); return s.ok ? null : h('p', { class: 'warn' }, s.text); }
+
+  /* Number pad. st = {raw, kind, ampm}; calls change() after every tap */
+  function pad(st, change) {
+    const press = (k) => {
+      if (k === 'del') st.raw = st.raw.slice(0, -1);
+      else if (k === 'clear') { st.raw = ''; st.ampm = ''; }
+      else if (k === 'am' || k === 'pm') st.ampm = st.ampm === k ? '' : k;
+      else if (k === '.') { if (!st.raw.includes('.')) st.raw = (st.raw || '0') + '.'; }
+      else {
+        const dot = st.raw.indexOf('.');
+        const limit = st.kind === 'time' ? 4 : st.kind === 'digits' ? 20 : 12;
+        if (dot >= 0) st.raw = (st.raw + k).slice(0, dot + 3);
+        else if (st.raw.length + k.length <= limit) st.raw += k;
+        if (/^(count|plain|pesos)$/.test(st.kind)) st.raw = st.raw.replace(/^0+(?=\d)/, '');
+      }
+      $('toast').className = '';
+      if (navigator.vibrate) navigator.vibrate(8);
+      change();
+    };
+    const key = (k, label, cls, aria) => h('button', { type: 'button', class: 'key ' + (cls || ''), 'aria-label': aria,
+      // act on touch, not release, so fast typing never drops a digit
+      onpointerdown: (e) => { if (e.button === 0) press(k); }, onclick: (e) => { if (e.detail === 0) press(k); } }, label);
+    const time = st.kind === 'time';
+    const left = time ? key('am', 'am', 'alt' + (st.ampm === 'am' ? ' on' : '')) : st.kind === 'pesos' ? key('.', '.', 'alt', 'decimal point') : h('span', { class: 'key none' });
+    const right = time ? key('pm', 'pm', 'alt' + (st.ampm === 'pm' ? ' on' : '')) : key('000', '000', 'alt');
+    return h('div', { class: 'pad' },
+      '123'.split('').map((d) => key(d, d)), key('del', icon('del'), 'side', 'Delete last digit'),
+      '456'.split('').map((d) => key(d, d)), key('clear', 'Clear', 'side small'),
+      '789'.split('').map((d) => key(d, d)), left, key('0', '0'), right);
+  }
+
+  /* Shrinks the big text until it fits its box */
+  function fit(box, el, max, min) {
+    let size = max;
+    el.style.overflowWrap = 'normal';   // so a long word shrinks the text and never splits
+    el.style.fontSize = size + 'px';
+    while (size > min && (box.scrollHeight > box.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) { size -= 2; el.style.fontSize = size + 'px'; }
+    if (el.scrollWidth > el.clientWidth + 1) el.style.overflowWrap = 'anywhere';
+  }
+
+  function row(p) {
+    return h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => go('p/' + p.id) },
+      h('span', { class: 'en' }, blankEn(p)), h('span', { class: 'es', lang: 'es' }, blankEs(p)),
+      isFav(p.id) ? h('span', { class: 'mark', 'aria-label': 'Favourite' }, icon('star')) : null));
+  }
+  const list = (items) => h('ul', { class: 'list' }, items.map(row));
+
+  /* ---------- screens ---------- */
+  let installEvent = null, offlineReady = false;
+
+  function home() {
+    const s = V.status();
+    const order = ['restaurant', 'taxi', 'hotel', 'shopping', 'transit', 'health', 'smalltalk', 'emergency'];
+    put(main, 
+      h('header', { class: 'top' }, h('h1', {}, 'Dilo'),
+        h('button', { type: 'button', class: 'btn helpbtn', onclick: () => go('help') }, icon('help'), 'Help')),
+      h('p', { class: 'state' }, offlineReady ? 'Saved on this phone. Works offline.' : 'Not saved for offline use yet. Stay online for a moment.'),
+      s.ok ? null : voiceWarning(),
+      installEvent ? h('button', { type: 'button', class: 'btn install', onclick: async () => { installEvent.prompt(); await installEvent.userChoice; installEvent = null; render(); } }, 'Install on this phone') : null,
+      h('div', { class: 'tiles' }, order.map((id) => {
+        const sc = P.SCENARIOS.find((x) => x.id === id);
+        return h('button', { type: 'button', class: 'tile ' + id, onclick: () => go('s/' + id) }, icon(id), h('span', {}, sc.name));
+      })),
+      translateLink());
+  }
+
+  function scene(id) {
+    const s = P.SCENARIOS.find((x) => x.id === id);
+    if (!s) return home();
+    const unchecked = s.phrases.some((p) => p.check);
+    const note = 'A fluent speaker hasn’t checked these yet.';
+    put(main, 
+      h('header', { class: 'top' }, h('h1', {}, s.name)),
+      id === 'emergency' ? h('a', { class: 'btn call', href: 'tel:911' }, icon('phone'), 'Call 911 (opens the dialler)') : null,
+      unchecked ? h('p', { class: 'note' }, note) : null,
+      list(s.phrases),
+      s.allergies ? [h('h2', {}, 'Allergies'), h('p', { class: 'note' }, note), list(s.allergies)] : null,
+      h('h2', {}, 'You might hear'), list(s.replies), translateLink());
+  }
+
+  let query = '';
+  function searchScreen() {
+    const out = h('div', {});
+    const draw = () => {
+      const hits = search(query);
+      out.replaceChildren(...(query.trim()
+        ? [hits.length ? list(hits) : h('p', { class: 'empty' }, 'Nothing in the app for “' + query.trim() + '”.'),
+          translateLink(query.trim(), 'Open “' + query.trim() + '” in Google Translate')]
+        : [h('p', { class: 'empty' }, 'Type in English or Spanish, such as “bill”, “towels” or “cuenta”.'), translateLink()]));
+    };
+    const box = h('input', { type: 'search', class: 'field', placeholder: 'Search phrases', 'aria-label': 'Search phrases', autocomplete: 'off', autocapitalize: 'none', enterkeyhint: 'search',
+      oninput: (e) => { query = e.target.value; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } });
+    box.value = query;
+    put(main, h('div', { class: 'searchbar' }, box), out);
+    draw();
+    if (!query) box.focus();
+  }
+
+  function favScreen() {
+    const items = favs.map((id) => BY_ID[id]).filter(Boolean);
+    put(main, h('header', { class: 'top' }, h('h1', {}, 'Favourites')),
+      items.length ? list(items) : h('p', { class: 'empty' }, 'Open a phrase and tap the star. It will show up here.'));
+  }
+
+  /* Numbers */
+  const num = { raw: '', kind: 'plain', ampm: '' };
+  const MODES = [['plain', 'Number'], ['pesos', 'Pesos'], ['time', 'Time'], ['digits', 'Digits']];
+  function numbers() {
+    const r = N.read(num.raw, num.kind, num);
+    const words = h('p', { class: 'words', lang: 'es' }, r.ok ? r.text : '');
+    const shown = h('p', { class: 'digits' + (num.raw.length > 9 ? ' long' : '') }, r.ok ? (num.kind === 'pesos' && /\.\d?$/.test(num.raw) && !/\.\d\d$/.test(r.digits) ? r.digits + '.' : r.digits) : num.raw || '0');
+    const hint = { plain: 'Type a number', pesos: 'Type a price in pesos', time: 'Type 130 for 1:30, or 1330 for 1:30 pm', digits: 'Type a phone or room number' }[num.kind];
+    const box = h('div', { class: 'result', 'aria-live': 'polite' }, shown,
+      r.ok ? [words, h('p', { class: 'guide' }, guide(r.text)), r.also ? h('p', { class: 'also' }, 'You might also hear: ', h('span', { lang: 'es' }, r.also)) : null] : h('p', { class: 'hint' }, r.msg || hint));
+    put(main, box);
+    const change = () => { V.stop(); render(true); };
+    put(dock, 
+      voiceWarning(),
+      h('div', { class: 'modes', role: 'group', 'aria-label': 'Say it as' }, MODES.map(([k, label]) =>
+        h('button', { type: 'button', class: num.kind === k ? 'on' : '', 'aria-pressed': String(num.kind === k), onclick: () => { num.raw = num.raw.split('.')[0]; num.kind = k; change(); } }, label))),
+      h('div', { class: 'plays' }, playButtons(() => (N.read(num.raw, num.kind, num).text || '')),
+        h('button', { type: 'button', class: 'btn', onclick: () => (N.read(num.raw, num.kind, num).ok ? go('big') : toast('Type a number first.')) }, 'Show')),
+      pad(num, change));
+    fit(box, words, 32, 20);
+  }
+
+  /* One phrase, big enough to hand over */
+  let fillState = null, padOpen = false;
+  const texts = store.get('texts', {});
+  function big(p, number) {
+    const f = p && p.fill ? P.FILLS[p.fill] : null;
+    if (f && (!fillState || fillState.id !== p.id)) {
+      fillState = { id: p.id, raw: f.kind === 'text' ? texts[p.fill] || '' : '', kind: f.kind, ampm: '' };
+      padOpen = f.kind !== 'text';
+    }
+    let val = null, es, spoken, sound, figure = '';
+    const compute = () => {
+      if (number) { es = spoken = number.text; sound = guide(es); figure = number.digits; return; }
+      if (!f) { es = p.es; spoken = p.say || p.es; sound = guide(spoken); return; }
+      if (f.kind === 'text') { const t = fillState.raw.trim(); val = t ? { ok: true, text: t } : { ok: false }; }
+      else { val = N.read(fillState.raw, f.kind, Object.assign({ ampm: fillState.ampm }, f)); figure = val.ok ? val.digits : ''; }
+      const put = (tpl, x) => tpl.replace('{}', () => x);
+      es = val.ok ? join(put(p.es, val.text)) : blankEs(p);
+      spoken = val.ok ? es : '';
+      // typed names stay as typed in the guide, everything else is spelled out
+      if (f.kind === 'text' && val.ok) {
+        const name = es.includes(val.text) ? val.text : val.text.replace(/^el /, '');
+        const at = es.indexOf(name);
+        sound = guide(es.slice(0, at)) + '“' + name + '”' + guide(es.slice(at + name.length));
+      } else sound = guide(es);
+    };
+    compute();
+    const esEl = h('p', { class: 'bigtext', lang: 'es' }, es);
+    const gEl = h('p', { class: 'guide' }, sound);
+    const figEl = figure ? h('p', { class: 'figure' }, figure) : null;
+    const box = h('div', { class: 'show' },
+      p ? h('p', { class: 'en' }, blankEn(p)) : null, esEl, figEl, gEl,
+      p && p.note ? h('p', { class: 'note' }, p.note) : null,
+      val && val.also ? h('p', { class: 'also' }, 'You might also hear: ', h('span', { lang: 'es' }, val.also)) : null,
+      val && !val.ok && val.msg ? h('p', { class: 'warn' }, val.msg) : null);
+    const size = () => fit(box, esEl, 60, 26);
+
+    if (f && f.kind === 'text') {
+      const input = h('input', { class: 'field', type: 'search', placeholder: f.ask, 'aria-label': f.ask, autocomplete: 'off', enterkeyhint: 'done',
+        oninput: (e) => { fillState.raw = e.target.value; texts[p.fill] = e.target.value; store.set('texts', texts); compute(); esEl.textContent = es; gEl.textContent = sound; size(); },
+        onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } });
+      input.value = fillState.raw;
+      put(main, h('div', { class: 'searchbar' }, input));
+    }
+    put(main, box);
+
+    const change = () => { V.stop(); render(true); };
+    put(dock, voiceWarning());
+    if (f && f.kind !== 'text') {
+      if (padOpen) put(dock, h('p', { class: 'ask' }, f.ask), pad(fillState, change));
+      put(dock, h('button', { type: 'button', class: 'btn fillbtn', onclick: () => { padOpen = !padOpen; render(true); } }, padOpen ? 'Done' : 'Change the number'));
+    }
+    const star = p ? h('button', { type: 'button', class: 'btn star' + (isFav(p.id) ? ' on' : ''), 'aria-pressed': String(isFav(p.id)), 'aria-label': 'Favourite', onclick: () => { toggleFav(p.id); render(true); } }, icon('star')) : null;
+    put(dock, h('div', { class: 'plays last' }, h('button', { type: 'button', class: 'btn', 'aria-label': 'Back', onclick: back }, icon('back')), playButtons(() => spoken), star));
+    size();
+  }
+
+  function help() {
+    const s = V.status(), cur = V.current();
+    put(main, h('header', { class: 'top' }, h('h1', {}, 'Help')),
+      h('section', { class: 'card' }, h('h2', {}, 'Offline'), h('p', {}, offlineReady ? 'The app is saved on this phone and works with no internet.' : 'Not saved yet. Keep the app open online for a few seconds.'),
+        h('p', {}, 'Google Translate is a separate app. To use it offline, open it while you have wifi, tap the language at the bottom, then tap the download arrow beside Spanish.')),
+      h('section', { class: 'card' }, h('h2', {}, 'Voice'), h('p', { class: s.ok ? '' : 'warn' }, s.text),
+        V.list().length ? h('p', {}, 'Tap one to hear it and use it:') : null,
+        h('div', { class: 'voices' }, V.list().map((v) => h('button', { type: 'button', class: 'btn' + (v === cur ? ' on' : ''), onclick: () => { V.choose(v.voiceURI); render(true); say('Buenas tardes. Son doscientos cincuenta pesos.', false); } }, V.label(v) + (v.localService === false ? ', online' : '') + ' · ' + v.name))),
+        h('p', {}, h('strong', {}, 'No sound, or no Spanish voice?'), ' While you have wifi, open your phone’s Settings and search for “text-to-speech”. Open the text-to-speech settings, choose Install voice data, and download Spanish (Mexico). If Mexico isn’t listed, choose Spanish (United States). Then close and reopen this app. Menu names vary by phone.')),
+      h('section', { class: 'card' }, h('h2', {}, 'Reading the pronunciation guide'),
+        h('p', {}, 'Say it as if it were English. Lean on the part in CAPITALS.'),
+        h('ul', {}, ['ah = father', 'eh = bed', 'ee = see', 'oh = go', 'oo = food', 'ow = cow', 'ay = day', 's = always as in sun, never z', 'rr = rolled', 'g and gh = go'].map((x) => h('li', {}, x)))),
+      h('section', { class: 'card' }, h('h2', {}, 'Privacy'), h('p', {}, 'No login and no tracking. Your favourites, your chosen voice, and any place or name you type stay on this phone. Text leaves the app only if you tap the Google Translate button.'),
+        h('button', { type: 'button', class: 'btn', onclick: () => { Object.keys(texts).forEach((k) => delete texts[k]); store.set('texts', texts); fillState = null; toast('Typed names and places cleared.'); } }, 'Clear names and places I typed')));
+  }
+
+  /* ---------- moving around ---------- */
+  const scrolls = {};
+  let depth = 0, last = null;
+  const route = () => decodeURIComponent(location.hash.slice(1));
+  function go(r) { if (r === route()) return; depth++; location.hash = r; }
+  function back() { if (depth > 0) { depth--; history.back(); } else location.replace('#'); }
+
+  function render(same) {
+    const r = route(), [kind, id] = r.split('/');
+    if (last !== null && last !== r) scrolls[last] = main.scrollTop;
+    const keepTop = same ? main.scrollTop : kind === 'p' || kind === 'big' ? 0 : scrolls[r] || 0;
+    main.replaceChildren(); dock.replaceChildren();
+    let full = false;
+    if (kind === 's') scene(id);
+    else if (kind === 'p' && BY_ID[id]) { full = true; document.body.className = 'full'; big(BY_ID[id]); }
+    else if (kind === 'big') {
+      const val = N.read(num.raw, num.kind, num);
+      if (val.ok) { full = true; document.body.className = 'full'; big(null, val); } else home();
+    }
+    else if (kind === 'search') searchScreen();
+    else if (kind === 'fav') favScreen();
+    else if (kind === 'numbers') { document.body.className = 'nums'; numbers(); }
+    else if (kind === 'help') help();
+    else home();
+    document.body.className = full ? 'full' : kind === 'numbers' ? 'nums' : '';
+    nav.replaceChildren(...[['', 'home', 'Home'], ['search', 'search', 'Search'], ['fav', 'star', 'Favourites'], ['numbers', 'numbers', 'Numbers']].map(([to, ic, label]) =>
+      h('button', { type: 'button', class: (r === to ? 'on ' : '') + ic, 'aria-current': r === to ? 'page' : null, onclick: () => { if (to === 'search' && r !== 'search') query = ''; go(to); } }, icon(ic), h('span', {}, label))));
+    main.scrollTop = keepTop;
+    last = r;
+  }
+
+  window.addEventListener('hashchange', () => { V.stop(); if (!route().startsWith('p/')) fillState = null; $('toast').className = ''; render(); });
+  window.addEventListener('resize', () => { if (document.activeElement && document.activeElement.tagName === 'INPUT') return; render(true); });
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; if (route() === '') render(true); });
+  window.addEventListener('appinstalled', () => { installEvent = null; if (route() === '') render(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) V.stop(); else V.refresh(); });
+  let voiceSeen = '';
+  V.onChange(() => {
+    const now = V.status().text + V.list().length;
+    if (now === voiceSeen) return;
+    voiceSeen = now;
+    if (!(document.activeElement && document.activeElement.tagName === 'INPUT')) render(true);
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.ready.then(() => {
+      offlineReady = true;
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      if (['', 'help'].includes(route())) render(true);
+    });
+  }
+  render();
+})();
