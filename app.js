@@ -48,8 +48,8 @@
   }
   let toastTimer;
   function toast(msg) {
-    const t = $('toast'); t.textContent = msg; t.className = 'on';
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, 6000);
+    const t = $('toast'); t.textContent = msg; t.className = msg ? 'on' : '';
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, /…$/.test(msg) ? 20000 : 6000);
   }
 
   /* ---------- phrases ---------- */
@@ -288,7 +288,10 @@
       h('section', { class: 'card' }, h('h2', {}, 'Voice'), h('p', { class: s.ok ? '' : 'warn' }, s.text),
         V.list().length ? h('p', {}, 'Tap one to hear it and use it:') : null,
         h('div', { class: 'voices' }, V.list().map((v) => h('button', { type: 'button', class: 'btn' + (v === cur ? ' on' : ''), onclick: () => { V.choose(v.voiceURI); render(true); say('Buenas tardes. Son doscientos cincuenta pesos.', false); } }, V.label(v) + (v.localService === false ? ', online' : '') + ' · ' + v.name))),
-        h('p', {}, h('strong', {}, 'No sound, or no Spanish voice?'), ' While you have wifi, open your phone’s Settings and search for “text-to-speech”. Open the text-to-speech settings, choose Install voice data, and download Spanish (Mexico). If Mexico isn’t listed, choose Spanish (United States). Then close and reopen this app. Menu names vary by phone.')),
+        V.list().length ? null : h('button', { type: 'button', class: 'btn', onclick: () => say('Buenas tardes. Son doscientos cincuenta pesos.', false) }, icon('sound'), 'Test the voice'),
+        h('p', {}, 'If Spanish comes out in an English accent, the phone is using its English voice. Set up a Spanish one as below.'),
+        h('p', {}, h('strong', {}, 'No sound, or no Spanish voice?'), ' While you have wifi, open your phone’s Settings and search for “text-to-speech”. Open the text-to-speech settings, choose Install voice data, and download Spanish (Mexico). If Mexico isn’t listed, choose Spanish (United States). Then close and reopen this app. Menu names vary by phone.'),
+        h('p', {}, h('strong', {}, 'On GrapheneOS:'), ' its built-in voice is English only. Install the free app SherpaTTS from f-droid.org, download the voice es_MX-ald-medium inside it, and tick “Apply system settings” so the Slow button works. In the text-to-speech settings, choose SherpaTTS as the preferred engine. Then restart the phone.')),
       h('section', { class: 'card' }, h('h2', {}, 'Reading the pronunciation guide'),
         h('p', {}, 'Say it as if it were English. Lean on the part in CAPITALS.'),
         h('ul', {}, ['ah = father', 'eh = bed', 'ee = see', 'oh = go', 'oo = food', 'ow = cow', 'ay = day', 's = always as in sun, never z', 'rr = rolled', 'g and gh = go'].map((x) => h('li', {}, x)))),

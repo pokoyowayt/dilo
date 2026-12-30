@@ -1,6 +1,6 @@
 /* Keeps a full copy of the app on the phone so it opens with no internet.
    Change VERSION whenever any file changes, so phones pick up the update. */
-const VERSION = 'dilo-1';
+const VERSION = 'dilo-2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'voice.js', 'numbers.js', 'pronounce.js',
   'phrases.js', 'phrases-health.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 

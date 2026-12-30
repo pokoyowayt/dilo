@@ -4,7 +4,7 @@
   const synth = root.speechSynthesis;
   const LATAM = ['MX', 'US', '419', 'CO', 'PE', 'CL', 'AR', 'VE', 'EC', 'GT', 'CR', 'PA', 'DO', 'CU', 'BO', 'HN', 'SV', 'NI', 'PY', 'UY', 'PR'];
   const PLACE = { MX: 'Mexico', US: 'Latin America, US', 419: 'Latin America', ES: 'Spain', CO: 'Colombia', AR: 'Argentina', PE: 'Peru', CL: 'Chile' };
-  let voices = [], current = null, checked = false, keep = null, timer = 0;
+  let voices = [], current = null, checked = false, listed = false, unlisted = '', keep = null, timer = 0;
   const listeners = [];
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
 
@@ -22,7 +22,8 @@
     voices = all.filter(isSpanish).sort((a, b) => score(a) - score(b));
     const saved = store.get('dilo.voice');
     current = voices.find((v) => v.voiceURI === saved) || voices[0] || null;
-    if (all.length) checked = true;
+    listed = all.length > 0;
+    if (listed) checked = true;
     listeners.forEach((f) => f());
   }
 
@@ -34,22 +35,33 @@
           (current.localService === false ? ' It may need internet.' : '') };
     }
     if (!checked) return { ok: true, pending: true, label: 'checking', text: 'Checking for a Spanish voice…' };
+    // Some speech apps (SherpaTTS is one) work but never tell the browser which voices they have.
+    if (synth && !listed && unlisted !== 'failed') {
+      return { ok: true, label: 'unlisted', text: unlisted === 'works' ? 'Voice: your phone’s speech app, set to Mexican Spanish.'
+        : 'Your phone doesn’t list its voices, so I can’t tell if it has Spanish. Test it below.' };
+    }
     return { ok: false, label: 'none', text: 'No Spanish voice found on this phone. Read the pronunciation guide aloud instead.' };
   }
 
-  function speak(text, slow, onFail) {
-    const failed = (m) => { clearTimeout(timer); onFail(m); };
-    if (!synth || (!current && checked)) { refresh(); if (!current) return failed(status().text); }
+  function speak(text, slow, tell) {
+    if (!synth || (!current && listed)) { refresh(); if (!synth || (!current && listed)) return tell(status().text); }
+    const guessing = !current;
     synth.cancel(); clearTimeout(timer);
     const u = new SpeechSynthesisUtterance(text);
     if (current) u.voice = current;
     u.lang = current ? code(current) : 'es-MX';
     u.rate = slow ? 0.55 : 0.95;
-    const stuck = 'No sound? The Spanish voice may not be downloaded. Go to Home, then Help.';
-    u.onstart = () => clearTimeout(timer);
-    u.onerror = (e) => { if (keep === u && e.error !== 'interrupted' && e.error !== 'canceled') failed(stuck); };
+    const result = (r) => { if (guessing && unlisted !== r) { unlisted = r; listeners.forEach((f) => f()); } };
+    const failed = () => {
+      if (keep !== u) return;
+      stop(); result('failed');
+      tell('No sound. The Spanish voice may not be set up. Go to Home, then Help.');
+    };
+    u.onstart = () => { if (keep !== u) return; clearTimeout(timer); tell(''); result('works'); };
+    u.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') failed(); };
     keep = u;                                   // Chrome can drop an utterance nobody holds on to
-    timer = setTimeout(() => { if (keep === u) { synth.cancel(); failed(stuck); } }, 5000);
+    // Offline voices can take several seconds to load the first time
+    timer = setTimeout(() => { if (keep !== u) return; tell('Getting the voice ready…'); timer = setTimeout(failed, 18000); }, 2000);
     setTimeout(() => { if (keep === u) synth.speak(u); }, 60);  // Android can lose speech sent right after cancel
   }
 
