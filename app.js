@@ -32,6 +32,8 @@
     back: 'M15 4 7 12l8 8',
     sound: 'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12',
     del: 'M9 5h12v14H9l-6-7zM12 9l6 6M18 9l-6 6',
+    basics: 'M4 4h16v12h-8l-5 4v-4H4zM8 8.5h8M8 12h5',
+    beach: 'M12 3a9 9 0 0 0-9 8h18a9 9 0 0 0-9-8M12 3v17M4 20h16',
     restaurant: 'M6 3v7a2.5 2.5 0 0 0 5 0V3M8.5 3v18M17 21V3c-2.5 1-3.5 4-3.5 7 0 2 1 3 3.5 3',
     taxi: 'M4 17v-5l2.5-5h11L20 12v5zM9.5 7V4h5v3M4 12h16M7 17v2.5M17 17v2.5',
     hotel: 'M3 6v13M3 16h18v3M21 16v-3a3 3 0 0 0-3-3h-7v6M7 9.5a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6',
@@ -147,13 +149,15 @@
       isFav(p.id) ? h('span', { class: 'mark', 'aria-label': 'Favourite' }, icon('star')) : null));
   }
   const list = (items) => h('ul', { class: 'list' }, items.map(row));
+  // Splits a section into [heading, phrases] pairs. A phrase with a group name starts a new one
+  const groups = (items) => items.reduce((out, p) => { if (p.group || !out.length) out.push([p.group || '', []]); out[out.length - 1][1].push(p); return out; }, []);
 
   /* ---------- screens ---------- */
   let installEvent = null, offlineReady = false;
 
   function home() {
     const s = V.status();
-    const order = ['restaurant', 'taxi', 'hotel', 'shopping', 'transit', 'health', 'smalltalk', 'emergency'];
+    const order = ['basics', 'restaurant', 'taxi', 'transit', 'hotel', 'shopping', 'beach', 'smalltalk', 'health', 'emergency'];
     put(main, 
       h('header', { class: 'top' }, h('h1', {}, 'Dilo'),
         h('button', { type: 'button', class: 'btn helpbtn', onclick: () => go('help') }, icon('help'), 'Help')),
@@ -173,13 +177,15 @@
     if (!s) return home();
     const unchecked = s.phrases.some((p) => p.check);
     const note = 'A fluent speaker hasn’t checked these yet.';
+    const parts = groups(s.phrases).concat(s.allergies ? [['Allergies', s.allergies, true]] : [], [['You might hear', s.replies]])
+      .map(([name, items, warn]) => ({ name, head: h('h2', {}, name), body: [warn ? h('p', { class: 'note' }, note) : null, list(items)] }));
     put(main, 
       h('header', { class: 'top' }, h('h1', {}, s.name)),
       id === 'emergency' ? h('a', { class: 'btn call', href: 'tel:911' }, icon('phone'), 'Call 911 (opens the dialler)') : null,
       unchecked ? h('p', { class: 'note' }, note) : null,
-      list(s.phrases),
-      s.allergies ? [h('h2', {}, 'Allergies'), h('p', { class: 'note' }, note), list(s.allergies)] : null,
-      h('h2', {}, 'You might hear'), list(s.replies), translateLink());
+      h('div', { class: 'jump', role: 'group', 'aria-label': 'Jump to' }, parts.map((g) =>
+        h('button', { type: 'button', class: 'btn', onclick: () => g.head.scrollIntoView({ block: 'start' }) }, g.name))),
+      parts.map((g) => [g.head, ...g.body]).flat(), translateLink());
   }
 
   let query = '';

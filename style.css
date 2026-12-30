@@ -9,7 +9,7 @@ button, a.btn, summary { touch-action: manipulation; cursor: pointer; -webkit-us
 :focus-visible { outline: 4px solid var(--gold); outline-offset: 1px; box-shadow: 0 0 0 2px var(--ink); }
 svg { width: 26px; height: 26px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 h1 { font-size: 28px; font-weight: 800; margin: 0; }
-h2 { font-size: 21px; font-weight: 800; margin: 22px 0 8px; }
+h2 { font-size: 21px; font-weight: 800; margin: 22px 0 8px; scroll-margin-top: 10px; }
 p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .top { display: flex; justify-content: space-between; align-items: center; min-height: 48px; margin-bottom: 6px; }
 .state { font-size: 16px; }
@@ -25,11 +25,14 @@ p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .install { width: 100%; background: var(--gold); margin-bottom: 12px; }
 .call { background: var(--red); border-color: var(--red); color: #fff; margin-bottom: 12px; font-size: 20px; }
 
-.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; min-height: 84px; padding: 10px 12px;
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tile { display: flex; align-items: center; gap: 10px; min-height: 66px; padding: 8px 10px;
   border: 0; border-radius: 14px; background: var(--blue); color: #fff; font-size: 18px; font-weight: 700; line-height: 1.15; text-align: left; }
 .tile svg { width: 28px; height: 28px; }
 .tile.emergency { background: var(--red); }
+
+.jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; }
+.jump .btn { min-height: 48px; padding: 6px 12px; font-size: 16px; }
 
 .list { list-style: none; margin: 0; padding: 0; }
 .row { position: relative; display: block; width: 100%; min-height: 64px; padding: 12px 40px 12px 4px; border: 0; border-bottom: 2px solid var(--line); background: none; text-align: left; }
@@ -105,5 +108,6 @@ summary { min-height: 52px; padding: 12px 0; font-weight: 700; font-size: 19px; 
 
 #toast { position: fixed; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); z-index: 9; padding: 14px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 700; visibility: hidden; }
 #toast.on { visibility: visible; }
-@media (max-height: 620px) { .key { min-height: 46px; } .digits { font-size: 34px; } .tile { min-height: 78px; } }
+@media (max-height: 620px) { .key { min-height: 46px; } .digits { font-size: 34px; } .tile { min-height: 58px; font-size: 17px; } .tiles { gap: 8px; } }
 @media (min-width: 600px) { body { max-width: 520px; margin: 0 auto; border-inline: 2px solid var(--line); } }
+@media (max-width: 350px) { .tile { font-size: 16px; gap: 7px; padding: 8px; } }

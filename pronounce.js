@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   // Words that don't follow Spanish spelling rules
-  const SPECIAL = { 'méxico': 'MEH-hee-koh', 'whatsapp': 'WAHTS-ahp', 'wifi': 'WEE-fee', 'gps': 'heh-peh-EH-seh', 'uber': 'OO-behr',
+  const SPECIAL = { 'méxico': 'MEH-hee-koh', 'whatsapp': 'WAHTS-ahp', 'wifi': 'WEE-fee', 'gps': 'heh-peh-EH-seh', 'uber': 'OO-behr', 'tour': 'toor', 'telcel': 'tehl-SEHL', 'premium': 'PREH-mee-oom',
     'ticket': 'TEE-keht', 'incluida': 'een-kloo-EE-dah', 'incluido': 'een-kloo-EE-doh', 'incluidos': 'een-kloo-EE-dohs' };
   const V = 'aeiouáéíóúü';
   const plain = (c) => ({ 'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ü': 'u' }[c] || c);
