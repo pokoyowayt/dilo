@@ -22,6 +22,7 @@ p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .btn:active, .row:active, .key:active, .tile:active { filter: brightness(.82); }
 .helpbtn { min-height: 48px; }
 .translate { margin-top: 12px; overflow-wrap: anywhere; }
+.update { width: 100%; margin-bottom: 12px; }
 .install { width: 100%; background: var(--gold); margin-bottom: 12px; }
 .call { background: var(--red); border-color: var(--red); color: #fff; margin-bottom: 12px; font-size: 20px; }
 

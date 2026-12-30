@@ -4,6 +4,8 @@
   const $ = (id) => document.getElementById(id);
   const main = $('main'), dock = $('dock'), nav = $('nav');
 
+  const VERSION = 5;   // same number as in sw.js, shown in Help
+
   // iPads call themselves Macs, but Macs have no touch screen
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
@@ -324,6 +326,31 @@
     return IOS ? [iphone, android, graphene] : [android, graphene, iphone];
   }
 
+  /* Looks online for a newer version, waits until all of it is saved, then reopens Help on it */
+  const newer = async () => (await caches.keys()).some((k) => +k.replace('dilo-', '') > VERSION);
+  let checking = false;
+  async function checkUpdate() {
+    if (checking) return;
+    checking = true;
+    try {
+      if (!navigator.onLine) throw new Error('offline');
+      toast('Checking for updates…');
+      const reg = await navigator.serviceWorker.getRegistration();
+      await reg.update();
+      const sw = reg.installing || reg.waiting;
+      if (sw && sw.state !== 'activated') {
+        toast('Getting the new version…');
+        await new Promise((done, fail) => {
+          const look = () => (sw.state === 'activated' ? done() : sw.state === 'redundant' ? fail() : null);
+          sw.addEventListener('statechange', look); look(); setTimeout(fail, 60000);
+        });
+      }
+      if (await newer()) location.reload();
+      else toast('You have the latest version.');
+    } catch (e) { toast('Couldn’t check. Make sure you’re online, then try again.'); }
+    checking = false;
+  }
+
   function help() {
     const s = V.status(), cur = V.current();
     put(main, h('header', { class: 'top' }, h('h1', {}, 'Help')),
@@ -334,6 +361,10 @@
         h('div', { class: 'voices' }, V.list().map((v) => h('button', { type: 'button', class: 'btn' + (v === cur ? ' on' : ''), onclick: () => { V.choose(v.voiceURI); render(true); say('Buenas tardes. Son doscientos cincuenta pesos.', false); } }, V.label(v) + (v.localService === false ? ', online' : '') + ' · ' + v.name))),
         V.list().length ? null : h('button', { type: 'button', class: 'btn', onclick: () => say('Buenas tardes. Son doscientos cincuenta pesos.', false) }, icon('sound'), 'Test the voice'),
         h('p', {}, 'No sound, or an English accent? Use the steps for your phone below, while you have wifi.')),
+      h('section', { class: 'card' }, h('h2', {}, 'Updates'), h('p', {}, 'You have version ' + VERSION + '. Dilo updates itself when you open it online. To check now:'),
+        h('ol', {}, ['Connect to wifi or data.', 'Tap Check for updates.', 'If there’s a new version, Dilo reloads and the number above goes up.'].map((t) => h('li', {}, t))),
+        h('button', { type: 'button', class: 'btn update', onclick: checkUpdate }, 'Check for updates'),
+        h('p', {}, 'Didn’t work? Close Dilo fully, open it online, wait 10 seconds, then close and open it again. Your favourites stay.')),
       h('section', { class: 'card' }, h('h2', {}, 'Set up your phone'), guides()),
       h('section', { class: 'card' }, h('h2', {}, 'Reading the pronunciation guide'),
         h('p', {}, 'Say it as if it were English. Lean on the part in CAPITALS.'),
