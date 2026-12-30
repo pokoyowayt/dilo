@@ -11,15 +11,23 @@
   const code = (v) => (v.lang || '').replace(/_/g, '-');          // some phones write es_MX
   const region = (v) => (code(v).split('-').slice(1).find((p) => /^([A-Z]{2}|419)$/i.test(p)) || '').toUpperCase();
   const isSpanish = (v) => /^(es|spa)(-|$)/i.test(code(v));
+  // iPhones list robotic novelty voices (Grandma, Rocko...) and often hide the good ones. Asking for
+  // Mexican Spanish without naming a voice lets the iPhone use its own normal one.
+  const isApple = (v) => /^com\.apple\./.test(v.voiceURI || '');
+  const isNovelty = (v) => /eloquence/i.test(v.voiceURI || '') || /^(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/.test(v.name || '');
+  const AUTO = { auto: true, lang: 'es-MX', voiceURI: 'auto', name: 'chosen by your device', localService: true };
   // A voice that works offline beats a closer accent that needs internet.
-  const score = (v) => { const i = LATAM.indexOf(region(v)); return (v.localService === false ? 1000 : 0) + (i < 0 ? 100 : i); };
+  const score = (v) => { const i = LATAM.indexOf(region(v)); return (v.localService === false ? 1000 : 0) + (i < 0 ? 100 : i) + (v.auto ? 0.5 : 0); };
 
   function label(v) { const r = region(v); return 'Spanish' + (r ? ' (' + (PLACE[r] || r) + ')' : ''); }
 
   function refresh() {
     if (!synth) { checked = true; return; }
     const all = synth.getVoices() || [];
-    voices = all.filter(isSpanish).sort((a, b) => score(a) - score(b));
+    const seen = new Set();
+    voices = all.filter((v) => isSpanish(v) && !isNovelty(v) && !seen.has(v.voiceURI) && seen.add(v.voiceURI));
+    if (all.some((v) => isSpanish(v) && (isApple(v) || isNovelty(v)))) voices.push(AUTO);
+    voices.sort((a, b) => score(a) - score(b));
     const saved = store.get('dilo.voice');
     current = voices.find((v) => v.voiceURI === saved) || voices[0] || null;
     listed = all.length > 0;
@@ -46,9 +54,9 @@
   function speak(text, slow, tell) {
     if (!synth || (!current && listed)) { refresh(); if (!synth || (!current && listed)) return tell(status().text); }
     const guessing = !current;
-    synth.cancel(); clearTimeout(timer);
+    keep = null; synth.cancel(); clearTimeout(timer);
     const u = new SpeechSynthesisUtterance(text);
-    if (current) u.voice = current;
+    if (current && !current.auto) u.voice = current;
     u.lang = current ? code(current) : 'es-MX';
     u.rate = slow ? 0.55 : 0.95;
     const result = (r) => { if (guessing && unlisted !== r) { unlisted = r; listeners.forEach((f) => f()); } };
@@ -62,7 +70,9 @@
     keep = u;                                   // Chrome can drop an utterance nobody holds on to
     // Offline voices can take several seconds to load the first time
     timer = setTimeout(() => { if (keep !== u) return; tell('Getting the voice ready…'); timer = setTimeout(failed, 18000); }, 2000);
-    setTimeout(() => { if (keep === u) synth.speak(u); }, 60);  // Android can lose speech sent right after cancel
+    // Android can lose speech sent right after cancel. iPhones only allow speech sent during the tap itself.
+    if (/Android/i.test(navigator.userAgent)) setTimeout(() => { if (keep === u) synth.speak(u); }, 60);
+    else synth.speak(u);
   }
 
   function stop() { keep = null; clearTimeout(timer); if (synth) synth.cancel(); }

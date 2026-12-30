@@ -4,6 +4,9 @@
   const $ = (id) => document.getElementById(id);
   const main = $('main'), dock = $('dock'), nav = $('nav');
 
+  // iPads call themselves Macs, but Macs have no touch screen
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
   /* ---------- small helpers ---------- */
   const store = {
     get(k, d) { try { const v = localStorage.getItem('dilo.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -157,6 +160,7 @@
       h('p', { class: 'state' }, offlineReady ? 'Saved on this phone. Works offline.' : 'Not saved for offline use yet. Stay online for a moment.'),
       s.ok ? null : voiceWarning(),
       installEvent ? h('button', { type: 'button', class: 'btn install', onclick: async () => { installEvent.prompt(); await installEvent.userChoice; installEvent = null; render(); } }, 'Install on this phone') : null,
+      IOS && !navigator.standalone ? h('button', { type: 'button', class: 'btn install', onclick: () => go('help') }, 'How to install on iPhone') : null,
       h('div', { class: 'tiles' }, order.map((id) => {
         const sc = P.SCENARIOS.find((x) => x.id === id);
         return h('button', { type: 'button', class: 'tile ' + id, onclick: () => go('s/' + id) }, icon(id), h('span', {}, sc.name));
@@ -280,6 +284,40 @@
     size();
   }
 
+  /* Step-by-step setup, with the reader's own kind of phone opened first */
+  function guides() {
+    const part = (title, open, ...blocks) => h('details', { open }, h('summary', {}, title),
+      blocks.map(([name, steps]) => [h('h3', {}, name), h('ol', {}, steps.map((t) => h('li', {}, t)))]).flat());
+    const iphone = part('iPhone and iPad', IOS,
+      ['Install Dilo', [
+        'Open this page in Safari.',
+        'Tap the Share button. If you don’t see it, tap ••• first.',
+        'Scroll down and tap Add to Home Screen. If you see Open as Web App, leave it on. Tap Add.',
+        'While you still have wifi, open Dilo from its new icon. Wait until Home says “Works offline”. The icon keeps its own copy, so don’t skip this.']],
+      ['Get the Spanish voice', [
+        'Most iPhones already have one. Tap a voice above to hear it.',
+        'No sound? Turn off silent mode and turn the volume up.',
+        'Still no Spanish, or it sounds poor? Open the iPhone’s Settings, then Accessibility, then Read & Speak. On iOS 18 and earlier it’s called Spoken Content.',
+        'Tap Voices. If you don’t see it, turn on Speak Selection first.',
+        'Tap Spanish and find the voices for Mexico. Paulina is a good choice. Tap the download button if there is one, and wait for it to finish.',
+        'Close Dilo fully and open it again. In Help, choose “Spanish (Mexico) · chosen by your device”.',
+        'Turn on airplane mode and test it.']]);
+    const android = part('Most Android phones', !IOS,
+      ['Install Dilo', ['Open this page in Chrome and wait until Home says “Works offline”.', 'Tap Install on this phone. If you don’t see it, tap ⋮, then Add to Home screen, then Install.']],
+      ['Get the Spanish voice', [
+        'Open your phone’s Settings and search for “text-to-speech”.',
+        'Open the text-to-speech settings, choose Install voice data, and download Spanish (Mexico). If Mexico isn’t listed, choose Spanish (United States). Menu names vary by phone.',
+        'Close Dilo fully and open it again.', 'Turn on airplane mode and test it.']]);
+    const graphene = part('Android with GrapheneOS', false,
+      ['Get the Spanish voice', [
+        'The built-in voice is English only. Install the free app SherpaTTS from f-droid.org.',
+        'Inside SherpaTTS, download the voice es_MX-ald-medium.',
+        'Tick “Apply system settings” there, so Dilo’s Slow button works.',
+        'In the phone’s text-to-speech settings, choose SherpaTTS as the preferred engine.',
+        'Restart the phone. Then turn on airplane mode and test it.']]);
+    return IOS ? [iphone, android, graphene] : [android, graphene, iphone];
+  }
+
   function help() {
     const s = V.status(), cur = V.current();
     put(main, h('header', { class: 'top' }, h('h1', {}, 'Help')),
@@ -289,9 +327,8 @@
         V.list().length ? h('p', {}, 'Tap one to hear it and use it:') : null,
         h('div', { class: 'voices' }, V.list().map((v) => h('button', { type: 'button', class: 'btn' + (v === cur ? ' on' : ''), onclick: () => { V.choose(v.voiceURI); render(true); say('Buenas tardes. Son doscientos cincuenta pesos.', false); } }, V.label(v) + (v.localService === false ? ', online' : '') + ' · ' + v.name))),
         V.list().length ? null : h('button', { type: 'button', class: 'btn', onclick: () => say('Buenas tardes. Son doscientos cincuenta pesos.', false) }, icon('sound'), 'Test the voice'),
-        h('p', {}, 'If Spanish comes out in an English accent, the phone is using its English voice. Set up a Spanish one as below.'),
-        h('p', {}, h('strong', {}, 'No sound, or no Spanish voice?'), ' While you have wifi, open your phone’s Settings and search for “text-to-speech”. Open the text-to-speech settings, choose Install voice data, and download Spanish (Mexico). If Mexico isn’t listed, choose Spanish (United States). Then close and reopen this app. Menu names vary by phone.'),
-        h('p', {}, h('strong', {}, 'On GrapheneOS:'), ' its built-in voice is English only. Install the free app SherpaTTS from f-droid.org, download the voice es_MX-ald-medium inside it, and tick “Apply system settings” so the Slow button works. In the text-to-speech settings, choose SherpaTTS as the preferred engine. Then restart the phone.')),
+        h('p', {}, 'No sound, or an English accent? Use the steps for your phone below, while you have wifi.')),
+      h('section', { class: 'card' }, h('h2', {}, 'Set up your phone'), guides()),
       h('section', { class: 'card' }, h('h2', {}, 'Reading the pronunciation guide'),
         h('p', {}, 'Say it as if it were English. Lean on the part in CAPITALS.'),
         h('ul', {}, ['ah = father', 'eh = bed', 'ee = see', 'oh = go', 'oo = food', 'ow = cow', 'ay = day', 's = always as in sun, never z', 'rr = rolled', 'g and gh = go'].map((x) => h('li', {}, x)))),
