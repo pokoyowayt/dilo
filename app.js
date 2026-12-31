@@ -1,10 +1,10 @@
 (function () {
   'use strict';
-  const N = window.Numbers, P = window.Phrases, V = window.Voice, guide = window.Pronounce.guide;
+  const N = window.Numbers, P = window.Phrases, V = window.Voice, R = window.Practice, guide = window.Pronounce.guide;
   const $ = (id) => document.getElementById(id);
   const main = $('main'), dock = $('dock'), nav = $('nav');
 
-  const VERSION = 5;   // same number as in sw.js, shown in Help
+  const VERSION = 6;   // same number as in sw.js, shown in Help
 
   // iPads call themselves Macs, but Macs have no touch screen
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -34,6 +34,7 @@
     back: 'M15 4 7 12l8 8',
     sound: 'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12',
     del: 'M9 5h12v14H9l-6-7zM12 9l6 6M18 9l-6 6',
+    practice: 'M8 3h12v13H8zM8 7H4v14h12v-5M11 9.5l2 2 4-4',
     basics: 'M4 4h16v12h-8l-5 4v-4H4zM8 8.5h8M8 12h5',
     beach: 'M12 3a9 9 0 0 0-9 8h18a9 9 0 0 0-9-8M12 3v17M4 20h16',
     restaurant: 'M6 3v7a2.5 2.5 0 0 0 5 0V3M8.5 3v18M17 21V3c-2.5 1-3.5 4-3.5 7 0 2 1 3 3.5 3',
@@ -157,9 +158,10 @@
   /* ---------- screens ---------- */
   let installEvent = null, offlineReady = false;
 
+  const ORDER = ['basics', 'restaurant', 'taxi', 'transit', 'hotel', 'shopping', 'beach', 'smalltalk', 'health', 'emergency'];
+
   function home() {
     const s = V.status();
-    const order = ['basics', 'restaurant', 'taxi', 'transit', 'hotel', 'shopping', 'beach', 'smalltalk', 'health', 'emergency'];
     put(main, 
       h('header', { class: 'top' }, h('h1', {}, 'Dilo'),
         h('button', { type: 'button', class: 'btn helpbtn', onclick: () => go('help') }, icon('help'), 'Help')),
@@ -167,11 +169,11 @@
       s.ok ? null : voiceWarning(),
       installEvent ? h('button', { type: 'button', class: 'btn install', onclick: async () => { installEvent.prompt(); await installEvent.userChoice; installEvent = null; render(); } }, 'Install on this phone') : null,
       IOS && !navigator.standalone ? h('button', { type: 'button', class: 'btn install', onclick: () => go('help') }, 'How to install on iPhone') : null,
-      h('div', { class: 'tiles' }, order.map((id) => {
+      h('div', { class: 'tiles' }, ORDER.map((id) => {
         const sc = P.SCENARIOS.find((x) => x.id === id);
         return h('button', { type: 'button', class: 'tile ' + id, onclick: () => go('s/' + id) }, icon(id), h('span', {}, sc.name));
       })),
-      translateLink());
+      h('div', { class: 'pair' }, h('button', { type: 'button', class: 'btn', onclick: () => go('practice') }, icon('practice'), 'Practice'), translateLink('', 'Google Translate')));
   }
 
   function scene(id) {
@@ -292,6 +294,122 @@
     size();
   }
 
+  /* ---------- practice ---------- */
+  const log = store.get('practice', {});
+  const setIds = (id) => {
+    const of = (s) => [s.phrases, s.replies].map((l) => l.map((p) => p.id));
+    const sc = P.SCENARIOS.find((s) => s.id === id);
+    if (id === 'mix') return R.blend(ORDER.map((x) => P.SCENARIOS.find((s) => s.id === x)).filter((s) => !s.phrases.some((p) => p.check)).flatMap(of));
+    if (id === 'fav') return favs.filter((x) => BY_ID[x]);
+    if (id === 'allergies') return P.SCENARIOS.flatMap((s) => s.allergies || []).map((p) => p.id);
+    return sc ? R.blend(of(sc)) : [];
+  };
+  const setName = (id) => ({ mix: 'A mix of everyday phrases', fav: 'Favourites', allergies: 'Allergies' }[id] || (P.SCENARIOS.find((s) => s.id === id) || {}).name);
+
+  function practiceMenu() {
+    const day = R.today();
+    const sets = ['mix', 'fav', ...ORDER, 'allergies'].map((id) => [id, setIds(id)]).filter(([, ids]) => ids.length);
+    put(main, h('header', { class: 'top' }, h('h1', {}, 'Practice')),
+      h('h2', {}, 'Listen to prices'), h('p', {}, 'Dilo says a price. You type what you heard.'),
+      V.status().ok ? null : h('p', { class: 'warn' }, 'This needs a Spanish voice, and this phone has none yet. See Help.'),
+      h('div', { class: 'pair' }, Object.entries(R.LEVELS).map(([k, label]) => h('button', { type: 'button', class: 'btn', onclick: () => { ear = null; go('listen/' + k); } }, label))),
+      h('h2', {}, 'Phrases'), h('p', {}, 'Rounds of ' + R.ROUND + '. The ones you miss come back sooner.'),
+      h('ul', { class: 'list' }, sets.map(([id, ids]) => {
+        const c = R.counts(ids, log, day);
+        const left = [c.due ? c.due + ' to review' : '', c.fresh ? c.fresh + ' new' : ''].filter(Boolean).join(', ') || 'All done for today';
+        return h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => { card = null; go('practice/' + id); } }, h('span', { class: 'en' }, setName(id)), h('span', { class: 'es' }, left)));
+      })));
+  }
+
+  // Blanks get a believable example, so you practise a whole sentence
+  const any = (l) => l[Math.floor(Math.random() * l.length)];
+  const SAMPLE = { people: [2, 3, 4, 5, 6], nights: [2, 3, 4, 5], days: [3, 4, 5, 7, 10], minutes: [5, 10, 15, 20], hours: [2, 3, 4, 6], tacos: [2, 3, 4, 5], kilos: [2, 3], tickets: [2, 3, 4],
+    pesos: [50, 80, 100, 150, 200, 300, 500], time: [130, 200, 415, 600, 1000], digits: [104, 215, 307, 412], number: [2, 3, 4, 5],
+    place: [['the airport', 'el aeropuerto'], ['the market', 'el mercado'], ['the beach', 'la playa']], address: [['the main square', 'la plaza principal']], name: [['López', 'López']], me: [['Ana', 'Ana']], home: [['London', 'Londres']] };
+  function example(p) {
+    if (!p.fill) return { en: p.en, es: p.es, say: p.say || p.es };
+    const f = P.FILLS[p.fill], x = any(SAMPLE[p.fill]);
+    const val = f.kind === 'text' ? { digits: x[0], text: x[1] } : N.read(String(x), f.kind, f);
+    const es = join(p.es.replace('{}', () => val.text));
+    return { en: p.en.replace('{}', () => val.digits.replace('$', '')), es, say: es };
+  }
+
+  let card = null, ear = null;
+  const backBtn = () => h('button', { type: 'button', class: 'btn', 'aria-label': 'Back', onclick: back }, icon('back'));
+  const wide = (label, onclick, cls) => h('button', { type: 'button', class: 'btn grow ' + (cls || ''), onclick }, label);
+  const progress = (s) => h('p', { class: 'state' }, (s.total - new Set(s.queue).size + 1) + ' of ' + s.total + (s.missed.has(s.queue[0]) ? ' · again' : ''));
+
+  function practise(id) {
+    if (!card || card.set !== id) {
+      const queue = R.pick(setIds(id), log, R.today());
+      if (!queue.length) return practiceMenu();
+      card = { set: id, queue, total: queue.length, missed: new Set(), open: false, ex: example(BY_ID[queue[0]]) };
+    }
+    const c = card;
+    if (!c.queue.length) {
+      put(main, h('div', { class: 'show' }, h('h1', {}, 'Round done'),
+        h('p', { class: 'words' }, (c.total - c.missed.size) + ' of ' + c.total + ' right the first time'),
+        c.missed.size ? [h('h2', {}, 'Coming back tomorrow'), list([...c.missed].map((x) => BY_ID[x]))] : h('p', {}, 'Nothing missed.')));
+      put(dock, h('div', { class: 'plays last' }, backBtn(), wide('Another round', () => { card = null; render(); }, 'play')));
+      return;
+    }
+    const p = BY_ID[c.queue[0]], listen = p.reply && V.status().ok;
+    const esEl = c.open || p.reply && !listen ? h('p', { class: 'bigtext', lang: 'es' }, c.ex.es) : null;
+    const enEl = c.open || !p.reply ? h('p', { class: c.open ? 'en' : 'bigtext' }, c.ex.en) : null;
+    const box = h('div', { class: 'show' }, progress(c),
+      c.open ? null : h('p', { class: 'ask' }, !p.reply ? 'Say this in Spanish:' : listen ? 'Listen. What does it mean?' : 'What does this mean?'),
+      enEl, esEl, c.open || p.reply && !listen ? h('p', { class: 'guide' }, guide(c.ex.say)) : null,
+      c.open && p.note ? h('p', { class: 'note' }, p.note) : null,
+      p.check ? h('p', { class: 'note' }, 'A fluent speaker hasn’t checked this yet.') : null);
+    put(main, box);
+    const plays = c.open || p.reply ? playButtons(() => c.ex.say) : null;
+    put(dock, voiceWarning());
+    if (c.open) {
+      const mark = (got) => () => {
+        log[p.id] = R.grade(log[p.id], got, R.today()); store.set('practice', log);
+        if (!got) c.missed.add(p.id);
+        c.queue = R.next(c.queue, got); c.open = false; V.stop();
+        const n = BY_ID[c.queue[0]];
+        if (n) { c.ex = example(n); if (n.reply && V.status().ok) say(c.ex.say, false); }
+        render();
+      };
+      put(dock, h('div', { class: 'plays' }, plays), h('div', { class: 'plays last' }, backBtn(), wide('Missed it', mark(false)), wide('Got it', mark(true), 'gold')));
+    } else {
+      if (plays) put(dock, h('div', { class: 'plays' }, plays));
+      put(dock, h('div', { class: 'plays last' }, backBtn(), wide('Show answer', () => { c.open = true; render(); }, 'gold')));
+    }
+    const big = esEl || enEl;
+    if (big && big.className === 'bigtext') fit(box, big, 48, 26);
+  }
+
+  function listening(level) {
+    if (!R.LEVELS[level]) return practiceMenu();
+    if (!ear || ear.set !== level) { const queue = R.prices(level); ear = { set: level, queue, total: queue.length, missed: new Set(), st: { raw: '', kind: 'pesos' }, open: false }; }
+    const e = ear, read = (c) => N.read((c / 100).toFixed(2), 'pesos');
+    if (!e.queue.length) {
+      put(main, h('div', { class: 'show' }, h('h1', {}, 'Round done'), h('p', { class: 'words' }, (e.total - e.missed.size) + ' of ' + e.total + ' right the first time'),
+        e.missed.size ? [h('h2', {}, 'You missed'), h('ul', { class: 'list' }, [...e.missed].map((c) => h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => say(read(c).text, true) }, h('span', { class: 'en' }, read(c).digits), h('span', { class: 'es', lang: 'es' }, read(c).text))))), h('p', {}, 'Tap one to hear it slowly.')] : h('p', {}, 'Nothing missed.')));
+      put(dock, h('div', { class: 'plays last' }, backBtn(), wide('Another round', () => { ear = null; render(); }, 'play')));
+      return;
+    }
+    const price = e.queue[0], right = read(price), typed = N.read(e.st.raw, 'pesos');
+    const same = typed.ok && Math.round(+e.st.raw * 100) === price;
+    put(main, h('div', { class: 'show' }, progress(e), e.open
+      ? [h('h1', { class: 'verdict' }, same ? 'Correct' : 'Not quite'), same ? null : h('p', {}, 'You typed ' + typed.digits + '. It was:'),
+        h('p', { class: 'digits' }, right.digits), h('p', { class: 'words', lang: 'es' }, right.text), h('p', { class: 'guide' }, guide(right.text))]
+      : [h('p', { class: 'ask' }, 'Tap Normal or Slow, then type the price.'), h('p', { class: 'digits' }, e.st.raw ? (/\.\d?$/.test(e.st.raw) ? '$' + N.group(+e.st.raw.split('.')[0]) + '.' + e.st.raw.split('.')[1] : typed.digits) : '$'), typed.msg ? h('p', { class: 'warn' }, typed.msg) : null]));
+    const plays = h('div', { class: 'plays' }, playButtons(() => right.text));
+    put(dock, voiceWarning(), plays);
+    if (e.open) {
+      put(dock, h('div', { class: 'plays last' }, backBtn(), wide('Next', () => {
+        if (!same) e.missed.add(price);
+        e.queue = R.next(e.queue, same); e.open = false; e.st = { raw: '', kind: 'pesos' }; V.stop();
+        if (e.queue.length) say(read(e.queue[0]).text, false);
+        render();
+      }, 'gold')));
+    } else put(dock, pad(e.st, () => render(true)), h('div', { class: 'plays last' }, backBtn(), wide('Check', () => { if (!typed.ok) return toast('Type the price first.'); e.open = true; render(); }, 'gold')));
+  }
+
   /* Step-by-step setup, with the reader's own kind of phone opened first */
   function guides() {
     const part = (title, open, ...blocks) => h('details', { open }, h('summary', {}, title),
@@ -383,7 +501,7 @@
   function render(same) {
     const r = route(), [kind, id] = r.split('/');
     if (last !== null && last !== r) scrolls[last] = main.scrollTop;
-    const keepTop = same ? main.scrollTop : kind === 'p' || kind === 'big' ? 0 : scrolls[r] || 0;
+    const keepTop = same ? main.scrollTop : kind === 'p' || kind === 'big' || kind === 'listen' || id && kind === 'practice' ? 0 : scrolls[r] || 0;
     main.replaceChildren(); dock.replaceChildren();
     let full = false;
     if (kind === 's') scene(id);
@@ -395,6 +513,9 @@
     else if (kind === 'search') searchScreen();
     else if (kind === 'fav') favScreen();
     else if (kind === 'numbers') { document.body.className = 'nums'; numbers(); }
+    else if (kind === 'practice' && id) { document.body.className = 'full'; practise(id); full = !!dock.childNodes.length; }
+    else if (kind === 'practice') practiceMenu();
+    else if (kind === 'listen') { document.body.className = 'full'; listening(id); full = !!dock.childNodes.length; }
     else if (kind === 'help') help();
     else home();
     document.body.className = full ? 'full' : kind === 'numbers' ? 'nums' : '';
