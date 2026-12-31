@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const main = $('main'), dock = $('dock'), nav = $('nav');
 
-  const VERSION = 6;   // same number as in sw.js, shown in Help
+  const VERSION = 7;   // same number as in sw.js, shown in Help
 
   // iPads call themselves Macs, but Macs have no touch screen
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
