@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const main = $('main'), dock = $('dock'), nav = $('nav');
 
-  const VERSION = 7;   // same number as in sw.js, shown in Help
+  const VERSION = 8;   // same number as in sw.js, shown in Help
 
   // iPads call themselves Macs, but Macs have no touch screen
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -99,9 +99,9 @@
 
   /* ---------- shared pieces ---------- */
   const say = (text, slow) => V.speak(text, slow, toast);
-  function playButtons(getText) {
+  function playButtons(getText, speak) {
     const mk = (label, slow) => h('button', { class: 'btn play' + (V.status().ok ? '' : ' off'), type: 'button', onclick: () => {
-      const t = getText(); if (t) say(t, slow); else toast('Fill in the blank first.');
+      const t = getText(); if (t) (speak || say)(t, slow); else toast('Fill in the blank first.');
     } }, icon('sound'), label);
     return [mk('Normal', false), mk('Slow', true)];
   }
@@ -310,7 +310,7 @@
     const day = R.today();
     const sets = ['mix', 'fav', ...ORDER, 'allergies'].map((id) => [id, setIds(id)]).filter(([, ids]) => ids.length);
     put(main, h('header', { class: 'top' }, h('h1', {}, 'Practice')),
-      h('h2', {}, 'Listen to prices'), h('p', {}, 'Dilo says a price. You type what you heard.'),
+      h('h2', {}, 'Listen to prices'), h('p', {}, 'Dilo says a price. You type what you heard. Captions show each word as it’s said, and you can turn them off.'),
       V.status().ok ? null : h('p', { class: 'warn' }, 'This needs a Spanish voice, and this phone has none yet. See Help.'),
       h('div', { class: 'pair' }, Object.entries(R.LEVELS).map(([k, label]) => h('button', { type: 'button', class: 'btn', onclick: () => { ear = null; go('listen/' + k); } }, label))),
       h('h2', {}, 'Phrases'), h('p', {}, 'Rounds of ' + R.ROUND + '. The ones you miss come back sooner.'),
@@ -382,6 +382,44 @@
     if (big && big.className === 'bigtext') fit(box, big, 48, 26);
   }
 
+  /* Captions: words appear as the voice says them */
+  let captions = store.get('captions', true), cap = { text: '', shown: 0, at: -1 }, capTimers = [];
+  const pace = store.get('pace', {});
+  const syllables = (w) => guide(w).split('-').length;
+  function paintCaption() {
+    const el = $('caption');
+    if (!el) return;
+    const all = el.dataset.all === '1', live = cap.text === el.dataset.text;
+    if (!all && !live) { el.replaceChildren('Listen, then type the price.'); return; }
+    el.replaceChildren(...el.dataset.text.split(' ').flatMap((w, i) => {
+      if (!all && i >= cap.shown) return [];
+      const m = /^(se)([st])(enta)$/.exec(w);     // the one letter that tells 60 from 70
+      return [h('span', { class: live && i === cap.at ? 'now' : '' }, m ? [m[1], h('u', {}, m[2]), m[3]] : w), ' '];
+    }));
+  }
+  const captionLine = (text, all) => h('p', { id: 'caption', class: 'words', lang: 'es', 'data-text': text, 'data-all': all ? '1' : '0' });
+  function stopCaption() { capTimers.forEach(clearTimeout); capTimers = []; }
+  function sayCaptioned(text, slow) {
+    const words = text.split(' '), size = words.map(syllables), key = slow ? 'slow' : 'normal';
+    const show = (i) => { cap.shown = Math.max(cap.shown, i + 1); cap.at = i; paintCaption(); };
+    stopCaption(); cap = { text, shown: 0, at: -1 }; paintCaption();
+    const mine = cap;
+    V.speak(text, slow, toast, {
+      start() {
+        if (cap !== mine) return;
+        const p = R.pace(pace[key] || [], slow);
+        let t = p.lead;
+        words.forEach((w, i) => { capTimers.push(setTimeout(() => { if (cap === mine) show(i); }, t)); t += p.each * size[i]; });
+      },
+      word(at) { if (cap !== mine) return; stopCaption(); show(text.slice(0, at + 1).split(' ').length - 1); },
+      end(ms) {
+        if (cap !== mine) return;
+        stopCaption(); cap.shown = words.length; cap.at = -1; paintCaption();
+        if (ms > 200) { pace[key] = (pace[key] || []).concat([[size.reduce((a, b) => a + b, 0), ms]]).slice(-12); store.set('pace', pace); }
+      }
+    });
+  }
+
   function listening(level) {
     if (!R.LEVELS[level]) return practiceMenu();
     if (!ear || ear.set !== level) { const queue = R.prices(level); ear = { set: level, queue, total: queue.length, missed: new Set(), st: { raw: '', kind: 'pesos' }, open: false }; }
@@ -394,17 +432,19 @@
     }
     const price = e.queue[0], right = read(price), typed = N.read(e.st.raw, 'pesos');
     const same = typed.ok && Math.round(+e.st.raw * 100) === price;
-    put(main, h('div', { class: 'show' }, progress(e), e.open
+    const toggle = h('button', { type: 'button', class: 'btn cc' + (captions ? ' on' : ''), 'aria-pressed': String(captions), onclick: () => { captions = !captions; store.set('captions', captions); render(true); } }, captions ? 'Captions on' : 'Captions off');
+    put(main, h('div', { class: 'show' }, h('div', { class: 'bar' }, progress(e), e.open ? null : toggle), e.open
       ? [h('h1', { class: 'verdict' }, same ? 'Correct' : 'Not quite'), same ? null : h('p', {}, 'You typed ' + typed.digits + '. It was:'),
-        h('p', { class: 'digits' }, right.digits), h('p', { class: 'words', lang: 'es' }, right.text), h('p', { class: 'guide' }, guide(right.text))]
-      : [h('p', { class: 'ask' }, 'Tap Normal or Slow, then type the price.'), h('p', { class: 'digits' }, e.st.raw ? (/\.\d?$/.test(e.st.raw) ? '$' + N.group(+e.st.raw.split('.')[0]) + '.' + e.st.raw.split('.')[1] : typed.digits) : '$'), typed.msg ? h('p', { class: 'warn' }, typed.msg) : null]));
-    const plays = h('div', { class: 'plays' }, playButtons(() => right.text));
+        h('p', { class: 'digits' }, right.digits), captionLine(right.text, true), h('p', { class: 'guide' }, guide(right.text))]
+      : [h('p', { class: 'digits' }, e.st.raw ? (/\.\d?$/.test(e.st.raw) ? '$' + N.group(+e.st.raw.split('.')[0]) + '.' + e.st.raw.split('.')[1] : typed.digits) : '$'), typed.msg ? h('p', { class: 'warn' }, typed.msg) : null, captions ? captionLine(right.text, false) : h('p', { class: 'words' }, 'Listen, then type the price.')]));
+    paintCaption();
+    const plays = h('div', { class: 'plays' }, playButtons(() => right.text, sayCaptioned));
     put(dock, voiceWarning(), plays);
     if (e.open) {
       put(dock, h('div', { class: 'plays last' }, backBtn(), wide('Next', () => {
         if (!same) e.missed.add(price);
         e.queue = R.next(e.queue, same); e.open = false; e.st = { raw: '', kind: 'pesos' }; V.stop();
-        if (e.queue.length) say(read(e.queue[0]).text, false);
+        if (e.queue.length) sayCaptioned(read(e.queue[0]).text, false);
         render();
       }, 'gold')));
     } else put(dock, pad(e.st, () => render(true)), h('div', { class: 'plays last' }, backBtn(), wide('Check', () => { if (!typed.ok) return toast('Type the price first.'); e.open = true; render(); }, 'gold')));
@@ -525,11 +565,11 @@
     last = r;
   }
 
-  window.addEventListener('hashchange', () => { V.stop(); if (!route().startsWith('p/')) fillState = null; $('toast').className = ''; render(); });
+  window.addEventListener('hashchange', () => { V.stop(); stopCaption(); if (!route().startsWith('p/')) fillState = null; $('toast').className = ''; render(); });
   window.addEventListener('resize', () => { if (document.activeElement && document.activeElement.tagName === 'INPUT') return; render(true); });
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; if (route() === '') render(true); });
   window.addEventListener('appinstalled', () => { installEvent = null; if (route() === '') render(true); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) V.stop(); else V.refresh(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { V.stop(); stopCaption(); } else V.refresh(); });
   let voiceSeen = '';
   V.onChange(() => {
     const now = V.status().text + V.list().length;

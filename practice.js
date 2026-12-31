@@ -44,6 +44,19 @@
   }
   function prices(level, size, rnd) { const s = new Set(); while (s.size < (size || ROUND)) s.add(price(level, rnd)); return [...s]; }
 
-  const api = { ROUND, LEVELS, today, due, grade, blend, pick, counts, next, price, prices };
+  /* Caption timing for voices that don't say which word they are on.
+     samples = [[syllables, milliseconds]] from earlier playback. Returns the lead-in and the time per syllable.
+     Starts from a usual speaking speed and trusts the samples more as they vary in length. */
+  function pace(samples, slow) {
+    const usual = slow ? 330 : 190, TRUST = 5, n = samples.length;
+    if (!n) return { lead: 300, each: usual };
+    const avg = (i) => samples.reduce((t, s) => t + s[i], 0) / n, mx = avg(0), my = avg(1);
+    const sum = (f) => samples.reduce((t, s) => t + f(s), 0);
+    const each = Math.min(900, Math.max(60, (sum((s) => (s[0] - mx) * (s[1] - my)) + TRUST * usual) / (sum((s) => (s[0] - mx) ** 2) + TRUST)));
+    const lead = my - each * mx;
+    return lead >= 0 ? { lead: Math.min(lead, 5000), each } : { lead: 0, each: Math.max(60, my / mx) };
+  }
+
+  const api = { pace, ROUND, LEVELS, today, due, grade, blend, pick, counts, next, price, prices };
   if (typeof module !== 'undefined') module.exports = api; else root.Practice = api;
 })(this);

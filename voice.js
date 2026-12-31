@@ -51,7 +51,8 @@
     return { ok: false, label: 'none', text: 'No Spanish voice found on this phone. Read the pronunciation guide aloud instead.' };
   }
 
-  function speak(text, slow, tell) {
+  // watch (optional) follows along: start(), word(position in the text), end(milliseconds). Not every voice reports words.
+  function speak(text, slow, tell, watch) {
     if (!synth || (!current && listed)) { refresh(); if (!synth || (!current && listed)) return tell(status().text); }
     const guessing = !current;
     keep = null; synth.cancel(); clearTimeout(timer);
@@ -65,7 +66,12 @@
       stop(); result('failed');
       tell('No sound. The Spanish voice may not be set up. Go to Home, then Help.');
     };
-    u.onstart = () => { if (keep !== u) return; clearTimeout(timer); tell(''); result('works'); };
+    let began = 0;
+    u.onstart = () => { if (keep !== u) return; clearTimeout(timer); tell(''); result('works'); began = Date.now(); if (watch) watch.start(); };
+    if (watch) {
+      u.onboundary = (e) => { if (keep === u && e.name !== 'sentence') watch.word(e.charIndex); };
+      u.onend = () => { if (keep === u) watch.end(began ? Date.now() - began : 0); };
+    }
     u.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') failed(); };
     keep = u;                                   // Chrome can drop an utterance nobody holds on to
     // Offline voices can take several seconds to load the first time
