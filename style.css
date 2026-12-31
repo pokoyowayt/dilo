@@ -29,6 +29,12 @@ p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .grow { flex: 1 1 0 !important; min-width: 0; }
 .gold { background: var(--gold); }
 .verdict { margin-bottom: 8px; }
+.options { margin: 10px 0 8px; }
+.options .btn { min-height: 62px; font-size: 20px; }
+.blank { font-size: 21px; }
+.forms { list-style: none; margin: 10px 0 0; padding: 0; }
+.forms li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+.forms .on { background: var(--gold); border-radius: 4px; }
 .bar { display: flex; justify-content: space-between; align-items: center; min-height: 48px; margin-bottom: 4px; }
 .bar p { margin: 0; }
 .cc { min-height: 48px; padding: 4px 12px; font-size: 16px; }
@@ -122,6 +128,6 @@ summary { min-height: 52px; padding: 12px 0; font-weight: 700; font-size: 19px; 
 
 #toast { position: fixed; left: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top)); z-index: 9; padding: 14px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 700; visibility: hidden; }
 #toast.on { visibility: visible; }
-@media (max-height: 620px) { #caption { font-size: 20px; } .bar { margin: 0; } .key { min-height: 46px; } .digits { font-size: 34px; } .tile { min-height: 58px; font-size: 17px; } .tiles { gap: 8px; } }
+@media (max-height: 620px) { .forms { margin-top: 4px; } .forms li { padding: 0 8px; font-size: 17px; } .verdict { font-size: 24px; margin: 0; } .verdict ~ p { margin-block: 4px; } .verdict ~ .guide { font-size: 17px; } #caption { font-size: 20px; } .bar { margin: 0; } .key { min-height: 46px; } .digits { font-size: 34px; } .tile { min-height: 58px; font-size: 17px; } .tiles { gap: 8px; } }
 @media (min-width: 600px) { body { max-width: 520px; margin: 0 auto; border-inline: 2px solid var(--line); } }
 @media (max-width: 350px) { .tile { font-size: 16px; gap: 7px; padding: 8px; } }

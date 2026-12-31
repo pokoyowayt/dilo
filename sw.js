@@ -1,8 +1,8 @@
 /* Keeps a full copy of the app on the phone so it opens with no internet.
    Change VERSION whenever any file changes, so phones pick up the update. Change it in app.js too. */
-const VERSION = 'dilo-8';
+const VERSION = 'dilo-9';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'voice.js', 'numbers.js', 'pronounce.js',
-  'phrases.js', 'phrases-health.js', 'practice.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
+  'phrases.js', 'phrases-health.js', 'verbs.js', 'practice.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION)

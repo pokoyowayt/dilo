@@ -1,5 +1,5 @@
 /* Rules for practice: which phrase comes next, when it comes back, and which price to say.
-   log = { phraseId: [step, day it is due] }. Kept on the phone only. */
+   log = { id: [step, day it is due] }, for phrases, verb forms (v.pagar.past.0) and missed prices (n.small.6500). Kept on the phone only. */
 (function (root) {
   'use strict';
   const WAIT = [0, 1, 3, 7, 14, 30];   // days until a phrase comes back, by step
@@ -10,9 +10,10 @@
   const today = (d) => { d = d || new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 864e5); };
   const due = (e, day) => !!e && (e[1] <= day || e[1] > day + 30);   // the second part covers a phone whose date was wrong
 
-  function grade(e, got, day) {
+  // guessable: a lucky guess is possible, so a first right answer still comes back tomorrow
+  function grade(e, got, day, guessable) {
     if (!got) return [0, day];
-    if (!e) return [2, day + WAIT[2]];             // knew it the first time
+    if (!e) { const s = guessable ? 1 : 2; return [s, day + WAIT[s]]; }
     if (!due(e, day)) return e;                    // extra practice doesn't push it further away
     const step = Math.min(e[0] + 1, WAIT.length - 1);
     return [step, day + WAIT[step]];
@@ -44,6 +45,22 @@
   }
   function prices(level, size, rnd) { const s = new Set(); while (s.size < (size || ROUND)) s.add(price(level, rnd)); return [...s]; }
 
+  // A round starts from prices missed on other days (half the round at most): second, fourth and so on
+  const priceId = (level, cents) => 'n.' + level + '.' + cents;
+  function priceRound(level, log, day, rnd) {
+    const start = priceId(level, '');
+    const old = pick(Object.keys(log).filter((k) => k.startsWith(start) && due(log[k], day)), log, day, ROUND / 2).map((k) => +k.slice(start.length));
+    const fresh = prices(level, ROUND * 2, rnd).filter((c) => !old.includes(c)).slice(0, ROUND - old.length);
+    return fresh.flatMap((c, i) => (i < old.length ? [c, old[i]] : [c]));
+  }
+  // Only missed prices are remembered, and only until they've been right four rounds in a row on different days
+  function gradePrice(log, level, cents, got, day) {
+    const k = priceId(level, cents);
+    if (got && !log[k]) return;
+    log[k] = grade(log[k], got, day);
+    if (log[k][0] > 3) delete log[k];
+  }
+
   /* Caption timing for voices that don't say which word they are on.
      samples = [[syllables, milliseconds]] from earlier playback. Returns the lead-in and the time per syllable.
      Starts from a usual speaking speed and trusts the samples more as they vary in length. */
@@ -57,6 +74,6 @@
     return lead >= 0 ? { lead: Math.min(lead, 5000), each } : { lead: 0, each: Math.max(60, my / mx) };
   }
 
-  const api = { pace, ROUND, LEVELS, today, due, grade, blend, pick, counts, next, price, prices };
+  const api = { pace, ROUND, LEVELS, today, due, grade, blend, pick, counts, next, price, prices, priceId, priceRound, gradePrice };
   if (typeof module !== 'undefined') module.exports = api; else root.Practice = api;
 })(this);

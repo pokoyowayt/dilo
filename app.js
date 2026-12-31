@@ -1,10 +1,10 @@
 (function () {
   'use strict';
-  const N = window.Numbers, P = window.Phrases, V = window.Voice, R = window.Practice, guide = window.Pronounce.guide;
+  const N = window.Numbers, P = window.Phrases, V = window.Voice, R = window.Practice, C = window.Verbs, guide = window.Pronounce.guide;
   const $ = (id) => document.getElementById(id);
   const main = $('main'), dock = $('dock'), nav = $('nav');
 
-  const VERSION = 8;   // same number as in sw.js, shown in Help
+  const VERSION = 9;   // same number as in sw.js, shown in Help
 
   // iPads call themselves Macs, but Macs have no touch screen
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -306,18 +306,34 @@
   };
   const setName = (id) => ({ mix: 'A mix of everyday phrases', fav: 'Favourites', allergies: 'Allergies' }[id] || (P.SCENARIOS.find((s) => s.id === id) || {}).name);
 
+  // Verbs for a topic. The mix uses every everyday topic.
+  const verbUses = (id) => (id === 'mix' ? ORDER.flatMap(C.uses) : C.uses(id).concat((window.HealthVerbs[id] || []).map(C.use)));
+  const TENSE = { present: 'Present: what you do', past: 'Past: what you did', future: 'Future: what you’ll do', mixed: 'All three mixed' };
+  const left = (c) => [c.due ? c.due + ' to review' : '', c.fresh ? c.fresh + ' new' : ''].filter(Boolean).join(', ') || 'All done for today';
+
+  // One topic: its phrases, or its verbs in each tense
+  function topic(id) {
+    const uses = verbUses(id), day = R.today();
+    if (!uses.length) return practiceMenu();
+    const row = (name, es, ids, onclick) => h('li', {}, h('button', { type: 'button', class: 'row', onclick }, h('span', { class: 'en' }, name), es ? h('span', { class: 'es', lang: 'es' }, es) : null, h('span', { class: 'es' }, left(R.counts(ids, log, day)))));
+    put(main, h('header', { class: 'top' }, h('button', { type: 'button', class: 'btn', 'aria-label': 'Back', onclick: back }, icon('back')), h('h1', {}, setName(id))),
+      h('ul', { class: 'list' }, row('Phrases', '', setIds(id), () => { card = null; go('practice/' + id); })),
+      h('h2', {}, 'Verb tenses'), h('p', {}, 'Pick the right form of the verb. Dilo marks it for you.'),
+      h('ul', { class: 'list' }, Object.keys(TENSE).map((t) => row(TENSE[t], t === 'mixed' ? '' : C.sentence(uses[0], t, 0).es, C.cards(uses, t), () => { drill = null; go('tense/' + id + '/' + t); }))));
+  }
+
   function practiceMenu() {
     const day = R.today();
     const sets = ['mix', 'fav', ...ORDER, 'allergies'].map((id) => [id, setIds(id)]).filter(([, ids]) => ids.length);
     put(main, h('header', { class: 'top' }, h('h1', {}, 'Practice')),
-      h('h2', {}, 'Listen to prices'), h('p', {}, 'Dilo says a price. You type what you heard. Captions show each word as it’s said, and you can turn them off.'),
+      h('h2', {}, 'Listen to prices'), h('p', {}, 'Dilo says a price. You type what you heard. Captions show each word as it’s said, and you can turn them off. Prices you miss come back sooner.'),
       V.status().ok ? null : h('p', { class: 'warn' }, 'This needs a Spanish voice, and this phone has none yet. See Help.'),
       h('div', { class: 'pair' }, Object.entries(R.LEVELS).map(([k, label]) => h('button', { type: 'button', class: 'btn', onclick: () => { ear = null; go('listen/' + k); } }, label))),
-      h('h2', {}, 'Phrases'), h('p', {}, 'Rounds of ' + R.ROUND + '. The ones you miss come back sooner.'),
+      h('h2', {}, 'Phrases and verb tenses'), h('p', {}, 'Pick a topic. Rounds of ' + R.ROUND + '. The ones you miss come back sooner.'),
       h('ul', { class: 'list' }, sets.map(([id, ids]) => {
-        const c = R.counts(ids, log, day);
-        const left = [c.due ? c.due + ' to review' : '', c.fresh ? c.fresh + ' new' : ''].filter(Boolean).join(', ') || 'All done for today';
-        return h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => { card = null; go('practice/' + id); } }, h('span', { class: 'en' }, setName(id)), h('span', { class: 'es' }, left)));
+        const c = R.counts(ids, log, day), uses = verbUses(id);
+        c.due += R.counts(C.cards(uses, 'mixed'), log, day).due;
+        return h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => { card = null; go((uses.length ? 'topic/' : 'practice/') + id); } }, h('span', { class: 'en' }, setName(id)), h('span', { class: 'es' }, left(c))));
       })));
   }
 
@@ -334,7 +350,7 @@
     return { en: p.en.replace('{}', () => val.digits.replace('$', '')), es, say: es };
   }
 
-  let card = null, ear = null;
+  let card = null, ear = null, drill = null;
   const backBtn = () => h('button', { type: 'button', class: 'btn', 'aria-label': 'Back', onclick: back }, icon('back'));
   const wide = (label, onclick, cls) => h('button', { type: 'button', class: 'btn grow ' + (cls || ''), onclick }, label);
   const progress = (s) => h('p', { class: 'state' }, (s.total - new Set(s.queue).size + 1) + ' of ' + s.total + (s.missed.has(s.queue[0]) ? ' · again' : ''));
@@ -382,6 +398,48 @@
     if (big && big.className === 'bigtext') fit(box, big, 48, 26);
   }
 
+  /* Verb tenses: pick the form that fits the sentence */
+  function tenses(id, tense) {
+    const uses = TENSE[tense] ? verbUses(id) : [];
+    if (!uses.length) return practiceMenu();
+    const deal = (c) => {
+      const k = C.parse(c), u = any(uses.filter((x) => x.verb === k.verb));
+      return Object.assign(k, C.sentence(u, k.tense, k.who, any([0, 1, 2, 3, 4, 5])), { options: C.choices(k.verb, k.tense, k.who) });
+    };
+    if (!drill || drill.set !== id + '/' + tense) {
+      const queue = R.pick(C.cards(uses, tense), log, R.today());
+      drill = { set: id + '/' + tense, queue, total: queue.length, missed: new Set(), chose: null, q: deal(queue[0]) };
+    }
+    const d = drill;
+    if (!d.queue.length) {
+      put(main, h('div', { class: 'show' }, h('h1', {}, 'Round done'), h('p', { class: 'words' }, (d.total - d.missed.size) + ' of ' + d.total + ' right the first time'),
+        d.missed.size ? [h('h2', {}, 'Coming back tomorrow'), h('ul', { class: 'list' }, [...d.missed].map((c) => { const q = deal(c); return h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => say(q.es, true) }, h('span', { class: 'en' }, q.en), h('span', { class: 'es', lang: 'es' }, q.es))); })), h('p', {}, 'Tap one to hear it slowly.')] : h('p', {}, 'Nothing missed.')));
+      put(dock, h('div', { class: 'plays last' }, backBtn(), wide('Another round', () => { drill = null; render(); }, 'play')));
+      return;
+    }
+    const q = d.q, open = d.chose !== null, got = d.chose === q.form;
+    const note = P.SCENARIOS.some((s) => s.id === id && s.phrases.some((p) => p.check)) ? h('p', { class: 'note' }, 'A fluent speaker hasn’t checked this yet.') : null;
+    if (!open) {
+      const box = h('div', { class: 'show' }, progress(d), h('p', { class: 'ask' }, 'Which form of ', h('span', { lang: 'es' }, q.verb), ' goes with ', h('span', { lang: 'es' }, q.pronoun), '?'), h('p', { class: 'bigtext' }, q.en), h('p', { class: 'words blank', lang: 'es' }, q.blank), note);
+      put(main, box);
+      put(dock, h('div', { class: 'pair options', lang: 'es' }, q.options.map((o) => h('button', { type: 'button', class: 'btn', onclick: () => {
+        d.chose = o; log[d.queue[0]] = R.grade(log[d.queue[0]], o === q.form, R.today(), true); store.set('practice', log);
+        render(); if (V.status().ok) say(q.es, false);
+      } }, o))), h('div', { class: 'plays last' }, backBtn()));
+      fit(box, box.querySelector('.bigtext'), 34, 22);
+      return;
+    }
+    put(main, h('div', { class: 'show' }, progress(d), h('h1', { class: 'verdict' }, got ? 'Correct' : 'Not quite'), got ? null : h('p', {}, 'You picked ', h('b', { lang: 'es' }, d.chose), '. It’s:'),
+      h('p', { class: 'words', lang: 'es' }, q.es), h('p', { class: 'guide' }, guide(q.es)), h('p', { class: 'en' }, q.en),
+      h('ul', { class: 'forms', lang: 'es' }, C.forms(q.verb, q.tense).map((f, i) => h('li', { class: i === q.who ? 'on' : '' }, h('span', {}, C.PEOPLE[i]), h('b', {}, f))))));
+    put(dock, voiceWarning(), h('div', { class: 'plays' }, playButtons(() => q.es)), h('div', { class: 'plays last' }, backBtn(), wide('Next', () => {
+      if (!got) d.missed.add(d.queue[0]);
+      d.queue = R.next(d.queue, got); d.chose = null; V.stop();
+      if (d.queue.length) d.q = deal(d.queue[0]);
+      render();
+    }, 'gold')));
+  }
+
   /* Captions: words appear as the voice says them */
   let captions = store.get('captions', true), cap = { text: '', shown: 0, at: -1 }, capTimers = [];
   const pace = store.get('pace', {});
@@ -422,11 +480,11 @@
 
   function listening(level) {
     if (!R.LEVELS[level]) return practiceMenu();
-    if (!ear || ear.set !== level) { const queue = R.prices(level); ear = { set: level, queue, total: queue.length, missed: new Set(), st: { raw: '', kind: 'pesos' }, open: false }; }
+    if (!ear || ear.set !== level) { const queue = R.priceRound(level, log, R.today()); ear = { set: level, queue, total: queue.length, missed: new Set(), st: { raw: '', kind: 'pesos' }, open: false }; }
     const e = ear, read = (c) => N.read((c / 100).toFixed(2), 'pesos');
     if (!e.queue.length) {
       put(main, h('div', { class: 'show' }, h('h1', {}, 'Round done'), h('p', { class: 'words' }, (e.total - e.missed.size) + ' of ' + e.total + ' right the first time'),
-        e.missed.size ? [h('h2', {}, 'You missed'), h('ul', { class: 'list' }, [...e.missed].map((c) => h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => say(read(c).text, true) }, h('span', { class: 'en' }, read(c).digits), h('span', { class: 'es', lang: 'es' }, read(c).text))))), h('p', {}, 'Tap one to hear it slowly.')] : h('p', {}, 'Nothing missed.')));
+        e.missed.size ? [h('h2', {}, 'Coming back tomorrow'), h('ul', { class: 'list' }, [...e.missed].map((c) => h('li', {}, h('button', { type: 'button', class: 'row', onclick: () => say(read(c).text, true) }, h('span', { class: 'en' }, read(c).digits), h('span', { class: 'es', lang: 'es' }, read(c).text))))), h('p', {}, 'Tap one to hear it slowly.')] : h('p', {}, 'Nothing missed.')));
       put(dock, h('div', { class: 'plays last' }, backBtn(), wide('Another round', () => { ear = null; render(); }, 'play')));
       return;
     }
@@ -447,7 +505,7 @@
         if (e.queue.length) sayCaptioned(read(e.queue[0]).text, false);
         render();
       }, 'gold')));
-    } else put(dock, pad(e.st, () => render(true)), h('div', { class: 'plays last' }, backBtn(), wide('Check', () => { if (!typed.ok) return toast('Type the price first.'); e.open = true; render(); }, 'gold')));
+    } else put(dock, pad(e.st, () => render(true)), h('div', { class: 'plays last' }, backBtn(), wide('Check', () => { if (!typed.ok) return toast('Type the price first.'); R.gradePrice(log, level, price, same, R.today()); store.set('practice', log); e.open = true; render(); }, 'gold')));
   }
 
   /* Step-by-step setup, with the reader's own kind of phone opened first */
@@ -539,9 +597,9 @@
   function back() { if (depth > 0) { depth--; history.back(); } else location.replace('#'); }
 
   function render(same) {
-    const r = route(), [kind, id] = r.split('/');
+    const r = route(), [kind, id, sub] = r.split('/');
     if (last !== null && last !== r) scrolls[last] = main.scrollTop;
-    const keepTop = same ? main.scrollTop : kind === 'p' || kind === 'big' || kind === 'listen' || id && kind === 'practice' ? 0 : scrolls[r] || 0;
+    const keepTop = same ? main.scrollTop : kind === 'p' || kind === 'big' || kind === 'listen' || kind === 'tense' || id && kind === 'practice' ? 0 : scrolls[r] || 0;
     main.replaceChildren(); dock.replaceChildren();
     let full = false;
     if (kind === 's') scene(id);
@@ -555,6 +613,8 @@
     else if (kind === 'numbers') { document.body.className = 'nums'; numbers(); }
     else if (kind === 'practice' && id) { document.body.className = 'full'; practise(id); full = !!dock.childNodes.length; }
     else if (kind === 'practice') practiceMenu();
+    else if (kind === 'topic') topic(id);
+    else if (kind === 'tense') { document.body.className = 'full'; tenses(id, sub); full = !!dock.childNodes.length; }
     else if (kind === 'listen') { document.body.className = 'full'; listening(id); full = !!dock.childNodes.length; }
     else if (kind === 'help') help();
     else home();

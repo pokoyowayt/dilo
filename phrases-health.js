@@ -94,6 +94,14 @@
     }
   };
 
+  /* Sentences for verb practice in these two sections. Same layout as in verbs.js */
+  const VERB_USES = {
+    health: ['tomar|una pastilla|take|took|a pill', 'comprar|el medicamento|buy|bought|the medicine', 'ir|a la farmacia|go|went|to the pharmacy', 'necesitar|una receta|need|needed|a prescription',
+      'tener|fiebre|have|had|a fever', 'sentirse|mal|feel|felt|sick', 'ver|a un médico|see|saw|a doctor'],
+    emergency: ['llamar|a la policía|call|called|the police', 'necesitar|ayuda|need|needed|help', 'perder|el pasaporte|lose|lost|the passport', 'encontrar|la cartera|find|found|the wallet',
+      'hablar|con la policía|talk|talked|to the police', 'ir|al hospital|go|went|to the hospital', 'ver|el accidente|see|saw|the accident']
+  };
+
   function merge(P) {
     const by = (id) => P.SCENARIOS.find((s) => s.id === id);
     const mark = (l) => l.map((p) => Object.assign({ check: true }, p));
@@ -103,6 +111,6 @@
       by(id).replies = mark(HEALTH[id].replies);
     });
   }
-  if (typeof module !== 'undefined') module.exports = { HEALTH, merge };
-  else merge(root.Phrases);
+  if (typeof module !== 'undefined') module.exports = { HEALTH, VERB_USES, merge };
+  else { merge(root.Phrases); root.HealthVerbs = VERB_USES; }
 })(this);
