@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const main = $('main'), dock = $('dock'), nav = $('nav');
 
-  const VERSION = 9;   // same number as in sw.js, shown in Help
+  const VERSION = 10;   // same number as in sw.js, shown in Help
 
   // iPads call themselves Macs, but Macs have no touch screen
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -33,6 +33,8 @@
     numbers: 'M9 4 7 20M17 4l-2 16M4 9h17M3 15h17',
     back: 'M15 4 7 12l8 8',
     sound: 'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12',
+    moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z',
+    sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.7 1.7M17.3 17.3 19 19M5 19l1.7-1.7M17.3 6.7 19 5',
     del: 'M9 5h12v14H9l-6-7zM12 9l6 6M18 9l-6 6',
     practice: 'M8 3h12v13H8zM8 7H4v14h12v-5M11 9.5l2 2 4-4',
     basics: 'M4 4h16v12h-8l-5 4v-4H4zM8 8.5h8M8 12h5',
@@ -164,7 +166,9 @@
     const s = V.status();
     put(main, 
       h('header', { class: 'top' }, h('h1', {}, 'Dilo'),
-        h('button', { type: 'button', class: 'btn helpbtn', onclick: () => go('help') }, icon('help'), 'Help')),
+        h('div', { class: 'headbtns' },
+          h('button', { type: 'button', class: 'btn helpbtn', 'aria-label': window.Theme.isDark() ? 'Light colours' : 'Dark colours', onclick: () => { window.Theme.toggle(); render(true); } }, icon(window.Theme.isDark() ? 'sun' : 'moon')),
+          h('button', { type: 'button', class: 'btn helpbtn', onclick: () => go('help') }, icon('help'), 'Help'))),
       h('p', { class: 'state' }, offlineReady ? 'Saved on this phone. Works offline.' : 'Not saved for offline use yet. Stay online for a moment.'),
       s.ok ? null : voiceWarning(),
       installEvent ? h('button', { type: 'button', class: 'btn install', onclick: async () => { installEvent.prompt(); await installEvent.userChoice; installEvent = null; render(); } }, 'Install on this phone') : null,
@@ -585,7 +589,7 @@
       h('section', { class: 'card' }, h('h2', {}, 'Reading the pronunciation guide'),
         h('p', {}, 'Say it as if it were English. Lean on the part in CAPITALS.'),
         h('ul', {}, ['ah = father', 'eh = bed', 'ee = see', 'oh = go', 'oo = food', 'ow = cow', 'ay = day', 's = always as in sun, never z', 'rr = rolled', 'g and gh = go'].map((x) => h('li', {}, x)))),
-      h('section', { class: 'card' }, h('h2', {}, 'Privacy'), h('p', {}, 'No login and no tracking. Your favourites, your chosen voice, and any place or name you type stay on this phone. Text leaves the app only if you tap the Google Translate button.'),
+      h('section', { class: 'card' }, h('h2', {}, 'Privacy'), h('p', {}, 'No login and no tracking. Your favourites, practice progress, chosen voice and colours, and any place or name you type stay on this phone. Text leaves the app only if you tap the Google Translate button.'),
         h('button', { type: 'button', class: 'btn', onclick: () => { Object.keys(texts).forEach((k) => delete texts[k]); store.set('texts', texts); fillState = null; toast('Typed names and places cleared.'); } }, 'Clear names and places I typed')));
   }
 
